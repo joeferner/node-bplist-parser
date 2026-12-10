@@ -163,6 +163,10 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
   // otherwise recurse until the stack overflows).
   let expandedObjectCount = 0;
   const objectsBeingParsed = new Set<number>();
+  // Object payloads must not overlap. Multiple references may share the same
+  // offset, but distinct object ranges may not cover the same bytes.
+  const objectStarts = [...new Set(offsetTable)].sort((a, b) => a - b);
+  const objectEnds = new Map(objectStarts.map((start, i) => [start, objectStarts[i + 1] ?? offsetTableOffset]));
 
   function parseObject(tableOffset: number): any {
     if (!Number.isInteger(tableOffset) || tableOffset < 0 || tableOffset >= offsetTable.length) {
@@ -190,10 +194,14 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
     const type = buffer[offset];
     const objType = (type & 0xF0) >> 4; //First  4 bits
     const objInfo = (type & 0x0F);      //Second 4 bits
+    const objectEnd = objectEnds.get(offset)!;
 
     function readObjectBytes(start: number, length: number, name: string): Buffer {
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start < 8 || length < 0 || start + length > offsetTableOffset) {
         throw new Error("Invalid binary plist. " + name + " extends outside the object data area.");
+      }
+      if (start + length > objectEnd) {
+        throw new Error("Invalid binary plist. Object #" + tableOffset + " overlaps object #" + offsetTable.indexOf(objectEnd) + ".");
       }
       return buffer.subarray(start, start + length);
     }
