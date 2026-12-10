@@ -163,6 +163,9 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
   // otherwise recurse until the stack overflows).
   let expandedObjectCount = 0;
   const objectsBeingParsed = new Set<number>();
+  // Object payloads must not overlap. Multiple references may share the same
+  // offset, but distinct object ranges may not cover the same bytes.
+  const objectRanges = new Map<number, { start: number; end: number; tableOffset: number }>();
 
   function parseObject(tableOffset: number): any {
     if (!Number.isInteger(tableOffset) || tableOffset < 0 || tableOffset >= offsetTable.length) {
@@ -190,11 +193,14 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
     const type = buffer[offset];
     const objType = (type & 0xF0) >> 4; //First  4 bits
     const objInfo = (type & 0x0F);      //Second 4 bits
+    const range = objectRanges.get(offset) ?? { start: offset, end: offset + 1, tableOffset };
+    objectRanges.set(offset, range);
 
     function readObjectBytes(start: number, length: number, name: string): Buffer {
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start < 8 || length < 0 || start + length > offsetTableOffset) {
         throw new Error("Invalid binary plist. " + name + " extends outside the object data area.");
       }
+      range.end = Math.max(range.end, start + length);
       return buffer.subarray(start, start + length);
     }
 
@@ -403,7 +409,16 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
     }
   }
 
-  return [ parseObject(topObject) ];
+  const parsed = parseObject(topObject);
+  const ranges = [...objectRanges.values()].sort((a, b) => a.start - b.start);
+  for (let i = 1; i < ranges.length; i++) {
+    const previous = ranges[i - 1];
+    const current = ranges[i];
+    if (current.start < previous.end) {
+      throw new Error("Invalid binary plist. Object #" + current.tableOffset + " overlaps object #" + previous.tableOffset + ".");
+    }
+  }
+  return [ parsed ];
 }
 
 function readUInt(buffer: Buffer, start?: number): number {

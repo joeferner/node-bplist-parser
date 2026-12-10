@@ -208,6 +208,19 @@ describe('bplist-parser', function () {
     assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(root)), /Object reference/);
   });
 
+  it('accepts multiple references to the same object offset', function () {
+    const shared = Buffer.from([0x51, 0x78]);
+    const [parsed] = bplist.parseBuffer(makePlistWithObjectOffsets(shared, [0], [1, 1]));
+    assert.deepStrictEqual(parsed, ['x', 'x']);
+  });
+
+  it('rejects overlapping object payloads', function () {
+    const object = Buffer.concat([Buffer.from([0x4F, 0x11, 0x00, 0x10]), Buffer.alloc(16)]);
+    const body = Buffer.concat([object, object, object]);
+    const plist = makePlistWithObjectOffsets(body, [0, 4, 8], [1, 2, 3]);
+    assert.throws(() => bplist.parseBuffer(plist), /overlaps object/);
+  });
+
   it('rejects payloads that extend outside the object data area', function () {
     assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(Buffer.from([0x14, 1, 2]))), /integer extends outside/);
     assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(Buffer.concat([Buffer.from([0x23]), Buffer.alloc(7)]))), /real extends outside/);
@@ -287,6 +300,36 @@ function makeSingleObjectPlist(object: Buffer): Buffer {
     Buffer.from('bplist00'),
     object,
     writeUIntBE(8, offsetSize),
+    trailer
+  ]);
+}
+
+function makePlistWithObjectOffsets(body: Buffer, objectOffsets: number[], rootRefs: number[]): Buffer {
+  const objectRefSize = byteWidth(objectOffsets.length);
+  const root = Buffer.concat([
+    Buffer.from([0xA0 | rootRefs.length]),
+    ...rootRefs.map((ref) => writeUIntBE(ref, objectRefSize))
+  ]);
+  const rootOffset = 8 + body.length;
+  const offsetTableOffset = rootOffset + root.length;
+  const offsetSize = byteWidth(offsetTableOffset);
+  const offsetTable = Buffer.concat([
+    writeUIntBE(rootOffset, offsetSize),
+    ...objectOffsets.map((offset) => writeUIntBE(8 + offset, offsetSize))
+  ]);
+  const trailer = Buffer.concat([
+    Buffer.alloc(6),
+    Buffer.from([offsetSize, objectRefSize]),
+    writeUIntBE(objectOffsets.length + 1, 8),
+    writeUIntBE(0, 8),
+    writeUIntBE(offsetTableOffset, 8)
+  ]);
+
+  return Buffer.concat([
+    Buffer.from('bplist00'),
+    body,
+    root,
+    offsetTable,
     trailer
   ]);
 }
