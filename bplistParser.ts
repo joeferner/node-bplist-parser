@@ -34,9 +34,9 @@ const EPOCH = 978307200000;
 
 /** Wrapper for a CoreFoundation keyed-archiver UID value. */
 export class UID {
-  UID: number | bigint;
+  UID: number;
 
-  constructor(id: number | bigint) {
+  constructor(id: number) {
     this.UID = id;
   }
 }
@@ -252,7 +252,11 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
       if (length > 8) {
         throw new Error("Invalid binary plist. UID length must be between 1 and 8 bytes.");
       }
-      return new UID(simplifyInteger(readBigUInt(readObjectBytes(offset + 1, length, "UID"))));
+      const value = readBigUInt(readObjectBytes(offset + 1, length, "UID"));
+      if (value > 0xffffffffn) {
+        throw new RangeError("UID out of range: " + value);
+      }
+      return new UID(Number(value));
     }
 
     function parseReal(): number {
