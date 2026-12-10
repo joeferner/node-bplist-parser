@@ -9,6 +9,11 @@ updates:
       default-days: 7
     commit-message:
       prefix: chore
+    ignore:
+      # typescript-eslint doesn't support TypeScript 7 yet (peer range <6.1.0).
+      # Remove this once it does.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       # One PR for all minor/patch dev-dependency bumps; majors get their own PRs.
       dev-dependencies:
