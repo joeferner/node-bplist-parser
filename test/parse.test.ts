@@ -2,7 +2,7 @@
 
 import assert from 'node:assert';
 import path from 'node:path';
-import { describe, it } from 'vitest';
+import { describe, it, vi } from 'vitest';
 import * as bplist from '../bplistParser.js';
 
 const dirname = import.meta.dirname;
@@ -210,15 +210,18 @@ describe('bplist-parser', function () {
 
   it('accepts multiple references to the same object offset', function () {
     const shared = Buffer.from([0x51, 0x78]);
-    const [parsed] = bplist.parseBuffer(makePlistWithObjectOffsets(shared, [0], [1, 1]));
-    assert.deepStrictEqual(parsed, ['x', 'x']);
+    const [parsed] = bplist.parseBuffer(makePlistWithObjectOffsets(shared, [0, 0], [1, 2, 1]));
+    assert.deepStrictEqual(parsed, ['x', 'x', 'x']);
   });
 
-  it('rejects overlapping object payloads', function () {
+  it('rejects overlapping object payloads before reading them', function () {
     const object = Buffer.concat([Buffer.from([0x4F, 0x11, 0x00, 0x10]), Buffer.alloc(16)]);
     const body = Buffer.concat([object, object, object]);
     const plist = makePlistWithObjectOffsets(body, [0, 4, 8], [1, 2, 3]);
+    const readBytes = vi.spyOn(plist, 'subarray');
+
     assert.throws(() => bplist.parseBuffer(plist), /overlaps object/);
+    assert.ok(!readBytes.mock.calls.some(([start, end]) => start === 12 && end === 28), 'read the overlapping payload');
   });
 
   it('rejects payloads that extend outside the object data area', function () {
