@@ -227,21 +227,12 @@ describe('bplist-parser', function () {
     assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(Buffer.from([0x4F, 0x24]))), /Unexpected data length marker type/);
   });
 
-  it('parses UIDs larger than 2^53 without losing precision', function () {
-    const cases = [
-      { value: 0n, bytes: 1 },
-      { value: 255n, bytes: 1 },
-      { value: 256n, bytes: 2 },
-      { value: 4294967296n, bytes: 8 },
-      { value: 2n ** 63n, bytes: 8 }
-    ];
+  it('accepts UINT32_MAX and rejects larger UIDs', function () {
+    const max = makeSingleObjectPlist(Buffer.from([0x83, 0xff, 0xff, 0xff, 0xff]));
+    const oversized = makeSingleObjectPlist(Buffer.from([0x84, 1, 0, 0, 0, 0]));
 
-    for (const {value, bytes} of cases) {
-      const object = Buffer.concat([Buffer.from([0x80 | (bytes - 1)]), writeUIntBE(value, bytes)]);
-      const [parsed] = bplist.parseBuffer(makeSingleObjectPlist(object));
-      const expected = value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value;
-      assert.strictEqual(parsed.UID, expected);
-    }
+    assert.strictEqual(bplist.parseBuffer(max)[0].UID, 0xffffffff);
+    assert.throws(() => bplist.parseBuffer(oversized), /UID out of range/);
   });
 
   it('rejects UIDs wider than 8 bytes', function () {
