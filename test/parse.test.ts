@@ -148,7 +148,9 @@ describe('bplist-parser', function () {
   });
 
   it('signed 128-bit integers', function () {
-    // CoreFoundation and Python's plistlib read 16-byte integers as signed
+    // Python's plistlib reads 16-byte integers as signed. CoreFoundation (CF
+    // CFBinaryPList.c) keeps only the low 64 bits and reads them as unsigned,
+    // so it cannot represent these values; we follow plistlib.
     const cases = [
       { value: -1n, bytes: 16, expected: -1 },
       { value: -5n, bytes: 16, expected: -5 },
@@ -271,6 +273,37 @@ describe('bplist-parser', function () {
     payload.writeDoubleBE(-0, 0);
     const [parsed] = bplist.parseBuffer(makeSingleObjectPlist(Buffer.concat([Buffer.from([0x23]), payload])));
     assert.ok(Object.is(parsed, -0));
+  });
+
+  it('accepts any "bplist0?" version header like CoreFoundation', function () {
+    const plist = makeSingleObjectPlist(Buffer.from([0x10, 5]));
+    for (const header of ['bplist01', 'bplist0x']) {
+      const versioned = Buffer.from(plist);
+      versioned.write(header, 0, 'latin1');
+      assert.strictEqual(bplist.parseBuffer(versioned)[0], 5);
+    }
+    const v1 = Buffer.from(plist);
+    v1.write('bplist10', 0, 'latin1');
+    assert.throws(() => bplist.parseBuffer(v1), /Invalid binary plist/);
+  });
+
+  it('parses sets (0xC) as arrays', function () {
+    const body = Buffer.from([0x10, 1, 0x10, 2]);
+    const plist = makePlistWithObjectOffsets(body, [0, 2], [1, 2]);
+    plist[8 + body.length] = 0xC2;
+    assert.deepStrictEqual(bplist.parseBuffer(plist)[0], [1, 2]);
+  });
+
+  it('rejects array, set, and dictionary dictionary keys', function () {
+    for (const keyMarker of [0xA0, 0xC0, 0xD0]) {
+      const body = Buffer.from([0xD1, 2, 3, keyMarker, 0x10, 1]);
+      const plist = makePlistWithObjectOffsets(body, [0, 3, 4], [1]);
+      assert.throws(() => bplist.parseBuffer(plist), /dictionary key/i);
+    }
+  });
+
+  it('reports the info nibble of an unhandled simple marker', function () {
+    assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(Buffer.from([0x0C]))), /Unhandled simple type 0xc/);
   });
 
   it('rejects unsupported real widths', function () {
