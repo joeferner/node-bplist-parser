@@ -4,7 +4,10 @@ import fs from 'node:fs';
 const debug = false;
 
 export let maxObjectSize = 100 * 1000 * 1000; // 100Meg
-export let maxObjectCount = 32768;
+// Large real-world plists (iTunes libraries, keyed archives) exceed the old
+// default of 32768. The count is also bounded by the file size, since the
+// offset table must fit inside the buffer.
+export let maxObjectCount = 1000000;
 // Objects are addressed by index, so one stored object can be referenced many
 // times. maxObjectCount bounds how many objects are *stored*, not how many are
 // *expanded*, and a small file can therefore describe a very large tree (each

@@ -57,15 +57,16 @@ JSON.stringify(obj, (_key, value) => typeof value === 'bigint' ? value.toString(
 
 ## Limits
 
-The parser refuses plists that would allocate more than `maxObjectSize` bytes or
-contain more than `maxObjectCount` objects. Both are readable as exports and
-adjusted through setters:
+The parser refuses plists that would allocate more than `maxObjectSize` bytes
+(default 100,000,000) or contain more than `maxObjectCount` objects (default
+1,000,000; previously 32,768). Both are readable as exports and adjusted
+through setters:
 
 ```javascript
 import { setMaxObjectSize, setMaxObjectCount } from 'bplist-parser';
 
 setMaxObjectSize(200 * 1000 * 1000);
-setMaxObjectCount(65536);
+setMaxObjectCount(32768);
 ```
 
 > **Note:** before 0.4.0 these were assignable (`bplist.maxObjectSize = n`).
