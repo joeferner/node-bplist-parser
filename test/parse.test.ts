@@ -251,6 +251,20 @@ describe('bplist-parser', function () {
     assert.ok(!readBytes.mock.calls.some(([start, end]) => start === 12 && end === 28), 'read the overlapping payload');
   });
 
+  it('rejects dictionary keys that are not strings', function () {
+    // CoreFoundation reads these objects as values, but not as keys
+    const makeDictionary = (key: Buffer) =>
+      makePlistWithObjectOffsets(Buffer.concat([key, Buffer.from([0xD1, 1, 1])]), [0, key.length], [2]);
+
+    assert.deepStrictEqual(bplist.parseBuffer(makeDictionary(Buffer.from([0x51, 0x78])))[0], [{ x: 'x' }]);
+
+    // null, true, integer, real, date, data, UID, array and dictionary
+    for (const marker of [0x00, 0x09, 0x10, 0x23, 0x33, 0x40, 0x80, 0xA0, 0xD0]) {
+      const key = Buffer.concat([Buffer.from([marker]), Buffer.alloc(8)]);
+      assert.throws(() => bplist.parseBuffer(makeDictionary(key)), /key that is not a string/);
+    }
+  });
+
   it('rejects payloads that extend outside the object data area', function () {
     assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(Buffer.from([0x14, 1, 2]))), /integer extends outside/);
     assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(Buffer.concat([Buffer.from([0x23]), Buffer.alloc(7)]))), /real extends outside/);
