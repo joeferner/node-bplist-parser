@@ -182,6 +182,21 @@ describe('bplist-parser', function () {
     assert.equal(dict.name, 'x');
   });
 
+  it('defaults maxObjectCount to 1,000,000', function () {
+    assert.strictEqual(bplist.maxObjectCount, 1000000);
+
+    // more objects than the old default of 32768
+    const plist = makePlistWithObjectOffsets(Buffer.from([0x10, 7]), new Array(40000).fill(0), [1]);
+    assert.deepStrictEqual(bplist.parseBuffer(plist)[0], [7]);
+
+    bplist.setMaxObjectCount(40000);
+    try {
+      assert.throws(() => bplist.parseBuffer(plist), /maxObjectCount exceeded/);
+    } finally {
+      bplist.setMaxObjectCount(1000000);
+    }
+  });
+
   it('rejects a truncated plist header', function () {
     assert.throws(function () {
       bplist.parseBuffer(Buffer.from('bplist00'));
