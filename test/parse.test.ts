@@ -214,6 +214,16 @@ describe('bplist-parser', function () {
     assert.deepStrictEqual(parsed, ['x', 'x', 'x']);
   });
 
+  it('decodes a string once for all of its references', function () {
+    const string = Buffer.from([0x53, 0x61, 0x62, 0x63]);
+    const plist = makePlistWithObjectOffsets(string, [0, 0], [1, 2, 1]);
+    const readBytes = vi.spyOn(plist, 'subarray');
+
+    const [parsed] = bplist.parseBuffer(plist);
+    assert.deepStrictEqual(parsed, ['abc', 'abc', 'abc']);
+    assert.equal(readBytes.mock.calls.filter(([start, end]) => start === 9 && end === 12).length, 1);
+  });
+
   it('rejects overlapping object payloads before reading them', function () {
     const object = Buffer.concat([Buffer.from([0x4F, 0x11, 0x00, 0x10]), Buffer.alloc(16)]);
     const body = Buffer.concat([object, object, object]);

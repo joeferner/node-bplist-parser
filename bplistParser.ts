@@ -167,6 +167,9 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
   // offset, but distinct object ranges may not cover the same bytes.
   const objectStarts = [...new Set(offsetTable)].sort((a, b) => a - b);
   const objectEnds = new Map(objectStarts.map((start, i) => [start, objectStarts[i + 1] ?? offsetTableOffset]));
+  // Strings by offset. A string is decoded once and shared by all of its
+  // references: with a copy for each one, a small file could fill the heap.
+  const decodedStrings = new Map<number, string>();
 
   function parseObject(tableOffset: number): any {
     if (!Number.isInteger(tableOffset) || tableOffset < 0 || tableOffset >= offsetTable.length) {
@@ -311,6 +314,10 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
     }
 
     function parsePlistString(isUtf16?: boolean): string {
+      const decodedString = decodedStrings.get(offset);
+      if (decodedString !== undefined) {
+        return decodedString;
+      }
       const utf16Flag = isUtf16 || false;
       let enc: BufferEncoding = "utf8";
       let lengthValue = BigInt(objInfo);
@@ -338,7 +345,9 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
         plistString = swapBytes(plistString);
         enc = "ucs2";
       }
-      return plistString.toString(enc);
+      const value = plistString.toString(enc);
+      decodedStrings.set(offset, value);
+      return value;
     }
 
     function parseArray(): any[] {
