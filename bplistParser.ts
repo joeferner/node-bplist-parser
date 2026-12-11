@@ -82,10 +82,11 @@ export function parseFileSync<T = any>(fileNameOrBuffer: string | Buffer): [T] {
 }
 
 export function parseBuffer<T = any>(buffer: Buffer): [T] {
-  // check header
-  const header = buffer.slice(0, 'bplist00'.length).toString('utf8');
-  if (header !== 'bplist00') {
-    throw new Error("Invalid binary plist. Expected 'bplist00' at offset 0.");
+  // check header: like CoreFoundation, accept "bplist0" plus any version
+  // character ("bplist00", "bplist01", ...); the "bplist1?" format differs
+  const header = buffer.subarray(0, 'bplist0'.length).toString('latin1');
+  if (header !== 'bplist0' || buffer.length < 'bplist00'.length) {
+    throw new Error("Invalid binary plist. Expected 'bplist0?' at offset 0.");
   }
   if (buffer.length < 'bplist00'.length + 32) {
     throw new Error("Invalid binary plist. Expected a trailer.");
@@ -227,6 +228,7 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
     case 0x6: // UTF-16
       return parsePlistString(true);
     case 0xA:
+    case 0xC: // set; read as an array, as there is no plist set type in JS
       return parseArray();
     case 0xD:
       return parseDictionary();
@@ -246,7 +248,7 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
       case 0xF: // filler byte
         return null;
       default:
-        throw new Error("Unhandled simple type 0x" + objType.toString(16));
+        throw new Error("Unhandled simple type 0x" + objInfo.toString(16));
       }
     }
 
@@ -412,6 +414,11 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
         const keyRef = readUInt(refs.subarray(i * objectRefSize, (i + 1) * objectRefSize));
         const valRef = readUInt(refs.subarray((length + i) * objectRefSize, (length + i + 1) * objectRefSize));
         const key = parseObject(keyRef);
+        // CoreFoundation only allows primitive (non-collection) keys
+        const keyType = buffer[offsetTable[keyRef]] >> 4;
+        if (keyType === 0xA || keyType === 0xC || keyType === 0xD) {
+          throw new Error("Invalid binary plist. Dictionary #" + tableOffset + " has a collection as a dictionary key.");
+        }
         const val = parseObject(valRef);
         if (debug) {
           console.log("  DICT #" + tableOffset + ": Mapped " + key + " to " + val);
