@@ -47,7 +47,7 @@
     "eslint": "10.16.x",
     "globals": "17.15.x",
     "typescript": "6.0.x",
-    "typescript-eslint": "8.74.x",
+    "typescript-eslint": "8.75.x",
     "vitest": "5.1.x"
   },
   "homepage": "https://github.com/joeferner/node-bplist-parser",
