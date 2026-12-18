@@ -417,17 +417,16 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
         const keyRef = readUInt(refs.subarray(i * objectRefSize, (i + 1) * objectRefSize));
         const valRef = readUInt(refs.subarray((length + i) * objectRefSize, (length + i + 1) * objectRefSize));
         const key = parseObject(keyRef);
-        // CoreFoundation only allows primitive (non-collection) keys
-        const keyType = buffer[offsetTable[keyRef]] >> 4;
-        if (keyType === 0xA || keyType === 0xC || keyType === 0xD) {
-          throw new Error("Invalid binary plist. Dictionary #" + tableOffset + " has a collection as a dictionary key.");
+        // CoreFoundation (CFPropertyListCreateWithData) only accepts string keys
+        if (typeof key !== "string") {
+          throw new Error("Invalid binary plist. Dictionary #" + tableOffset + " has a dictionary key that is not a string.");
         }
         const val = parseObject(valRef);
         if (debug) {
           console.log("  DICT #" + tableOffset + ": Mapped " + key + " to " + val);
         }
-        // not `dict[key] = val`: for "__proto__" (or a key that coerces to
-        // it) that calls the prototype setter instead of adding the key
+        // not `dict[key] = val`: for "__proto__" that calls the prototype
+        // setter instead of adding the key
         Object.defineProperty(dict, key, { value: val, enumerable: true, writable: true, configurable: true });
       }
       return dict;
