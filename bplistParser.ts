@@ -50,33 +50,53 @@ export function parseFile<T = any>(
   fileNameOrBuffer: string | Buffer,
   callback?: CallbackFunction<T>
 ): Promise<[T]> {
-  return new Promise<[T]>(function (resolve, reject) {
-    function tryParseBuffer(buffer: Buffer) {
-      let err: Error | null = null;
-      let result: [T] | undefined;
-      try {
-        result = parseBuffer<T>(buffer);
-        resolve(result);
-      } catch (ex) {
-        err = ex as Error;
-        reject(err);
-      } finally {
-        if (callback) callback(err, result);
-      }
-    }
+  let resolve!: (result: [T]) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<[T]>(function (res, rej) {
+    resolve = res;
+    reject = rej;
+  });
 
-    if (Buffer.isBuffer(fileNameOrBuffer)) {
-      return tryParseBuffer(fileNameOrBuffer);
+  function fail(err: Error) {
+    reject(err);
+    if (callback) {
+      // The callback gets the error, so the caller doesn't have to handle the
+      // promise too. Without this, Node exits with an unhandled rejection.
+      promise.catch(() => {});
+      callback(err);
     }
+  }
+
+  function tryParseBuffer(buffer: Buffer) {
+    let result: [T];
+    try {
+      result = parseBuffer<T>(buffer);
+    } catch (ex) {
+      fail(ex as Error);
+      return;
+    }
+    resolve(result);
+    if (callback) callback(null, result);
+  }
+
+  if (Buffer.isBuffer(fileNameOrBuffer)) {
+    tryParseBuffer(fileNameOrBuffer);
+    return promise;
+  }
+
+  try {
     fs.readFile(fileNameOrBuffer, function (err, data) {
       if (err) {
-        reject(err);
-        if (callback) callback(err);
+        fail(err);
         return;
       }
       tryParseBuffer(data);
     });
-  });
+  } catch (ex) {
+    // readFile throws at once for a path it can't use, e.g. one with a null byte
+    fail(ex as Error);
+  }
+  return promise;
 }
 
 export function parseFileSync<T = any>(fileNameOrBuffer: string | Buffer): [T] {

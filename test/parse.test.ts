@@ -341,6 +341,49 @@ describe('bplist-parser', function () {
       assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(object)), /Unsupported real length/);
     }
   });
+
+  it('gives errors to the callback without an unhandled rejection', async function () {
+    const cases: [string | Buffer, RegExp][] = [
+      [path.join(dirname, 'missing.bplist'), /ENOENT/],
+      ['null\0byte.bplist', /null bytes/],
+      [import.meta.filename, /Expected 'bplist0\?'/],
+      [Buffer.from('not a plist'), /Expected 'bplist0\?'/]
+    ];
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+
+    try {
+      for (const [input, expected] of cases) {
+        const callback = vi.fn();
+        bplist.parseFile(input, callback);
+        await vi.waitFor(() => assert.equal(callback.mock.calls.length, 1));
+        // unhandled rejections are reported before the next setImmediate
+        await new Promise((resolve) => setImmediate(resolve));
+
+        assert.equal(callback.mock.calls.length, 1);
+        assert.match(callback.mock.calls[0][0].message, expected);
+        assert.deepEqual(unhandled, []);
+      }
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('rejects the promise with or without a callback', async function () {
+    for (const input of [path.join(dirname, 'missing.bplist'), 'null\0byte.bplist', Buffer.from('not a plist')]) {
+      await assert.rejects(bplist.parseFile(input));
+      await assert.rejects(bplist.parseFile(input, () => {}));
+    }
+  });
+
+  it('does not hide an error thrown by the callback', function () {
+    for (const input of [makeIntegerArray([{ value: 1n, bytes: 1, expected: 1 }]), Buffer.from('not a plist')]) {
+      const callback = vi.fn(() => { throw new Error('from the callback'); });
+      assert.throws(() => bplist.parseFile(input, callback), /from the callback/);
+      assert.equal(callback.mock.calls.length, 1);
+    }
+  });
 });
 
 type TrailerOverrides = {
