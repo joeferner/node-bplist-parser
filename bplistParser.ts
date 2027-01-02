@@ -292,7 +292,7 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
         throw new Error("Invalid binary plist. Unsupported date length marker: " + objInfo);
       }
       const dateBuffer = readObjectBytes(offset + 1, 8, "date");
-      return new Date(EPOCH + (1000 * dateBuffer.readDoubleBE(0)));
+      return new Date(EPOCH + Math.round(1000 * dateBuffer.readDoubleBE(0)));
     }
 
     function parseData(): Buffer {
