@@ -335,6 +335,18 @@ describe('bplist-parser', function () {
     assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(Buffer.from([0x0C]))), /Unhandled simple type 0xc/);
   });
 
+  it('keeps the first value of a duplicate dictionary key like CoreFoundation', function () {
+    // {"A": 1, "A": 2}, with both keys referencing the same string object
+    const body = Buffer.from([0xD2, 2, 2, 3, 4, 0x51, 0x41, 0x10, 1, 0x10, 2]);
+    const plist = makePlistWithObjectOffsets(body, [0, 5, 7, 9], [1]);
+    const [[dict]] = bplist.parseBuffer(plist);
+    assert.deepStrictEqual(dict, { A: 1 });
+
+    // the ignored value is still parsed
+    const invalid = Buffer.from([0xD2, 2, 2, 3, 4, 0x51, 0x41, 0x10, 1, 0x13, 1]);
+    assert.throws(() => bplist.parseBuffer(makePlistWithObjectOffsets(invalid, [0, 5, 7, 9], [1])), /integer extends outside/);
+  });
+
   it('rejects unsupported real widths', function () {
     for (const info of [0, 1, 4, 5]) {
       const object = Buffer.concat([Buffer.from([0x20 | info]), Buffer.alloc(2 ** info)]);

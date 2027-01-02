@@ -413,6 +413,7 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
         console.log("Parsing dictionary #" + tableOffset);
       }
       const dict: Record<string, any> = {};
+      const seen = new Set<string>();
       for (let i = 0; i < length; i++) {
         const keyRef = readUInt(refs.subarray(i * objectRefSize, (i + 1) * objectRefSize));
         const valRef = readUInt(refs.subarray((length + i) * objectRefSize, (length + i + 1) * objectRefSize));
@@ -425,6 +426,10 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
         if (debug) {
           console.log("  DICT #" + tableOffset + ": Mapped " + key + " to " + val);
         }
+        if (seen.has(key)) {
+          continue;
+        }
+        seen.add(key);
         // not `dict[key] = val`: for "__proto__" that calls the prototype
         // setter instead of adding the key
         Object.defineProperty(dict, key, { value: val, enumerable: true, writable: true, configurable: true });
