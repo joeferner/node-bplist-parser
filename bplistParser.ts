@@ -35,6 +35,8 @@ export function setMaxExpandedObjectCount(value: number): void {
 // So we just hardcode the correct value.
 const EPOCH = 978307200000;
 
+const MAX_DEPTH = 512;
+
 /** Wrapper for a CoreFoundation keyed-archiver UID value. */
 export class UID {
   UID: number;
@@ -175,9 +177,12 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
   // references: with a copy for each one, a small file could fill the heap.
   const decodedStrings = new Map<number, string>();
 
-  function parseObject(tableOffset: number): any {
+  function parseObject(tableOffset: number, depth: number): any {
     if (!Number.isInteger(tableOffset) || tableOffset < 0 || tableOffset >= offsetTable.length) {
       throw new Error("Invalid binary plist. Object reference is outside the object table.");
+    }
+    if (depth > MAX_DEPTH) {
+      throw new Error("Invalid binary plist. Too many nested arrays or dictionaries (more than " + MAX_DEPTH + ").");
     }
     if (++expandedObjectCount > maxExpandedObjectCount) {
       throw new Error("maxExpandedObjectCount exceeded");
@@ -187,13 +192,13 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
     }
     objectsBeingParsed.add(tableOffset);
     try {
-      return parseObjectAt(tableOffset);
+      return parseObjectAt(tableOffset, depth);
     } finally {
       objectsBeingParsed.delete(tableOffset);
     }
   }
 
-  function parseObjectAt(tableOffset: number): any {
+  function parseObjectAt(tableOffset: number, depth: number): any {
     const offset = offsetTable[tableOffset];
     if (offset < 8 || offset >= offsetTableOffset || offset >= buffer.length) {
       throw new Error("Invalid binary plist. Object offset is outside the object data area.");
@@ -381,7 +386,7 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
       const array: any[] = [];
       for (let i = 0; i < length; i++) {
         const objRef = readUInt(refs.subarray(i * objectRefSize, (i + 1) * objectRefSize));
-        array[i] = parseObject(objRef);
+        array[i] = parseObject(objRef, depth + 1);
       }
       return array;
     }
@@ -416,12 +421,12 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
       for (let i = 0; i < length; i++) {
         const keyRef = readUInt(refs.subarray(i * objectRefSize, (i + 1) * objectRefSize));
         const valRef = readUInt(refs.subarray((length + i) * objectRefSize, (length + i + 1) * objectRefSize));
-        const key = parseObject(keyRef);
+        const key = parseObject(keyRef, depth + 1);
         // CoreFoundation (CFPropertyListCreateWithData) only accepts string keys
         if (typeof key !== "string") {
           throw new Error("Invalid binary plist. Dictionary #" + tableOffset + " has a dictionary key that is not a string.");
         }
-        const val = parseObject(valRef);
+        const val = parseObject(valRef, depth + 1);
         if (debug) {
           console.log("  DICT #" + tableOffset + ": Mapped " + key + " to " + val);
         }
@@ -433,7 +438,7 @@ export function parseBuffer<T = any>(buffer: Buffer): [T] {
     }
   }
 
-  return [ parseObject(topObject) ];
+  return [ parseObject(topObject, 0) ];
 }
 
 function readUInt(buffer: Buffer, start?: number): number {

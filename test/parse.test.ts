@@ -335,6 +335,28 @@ describe('bplist-parser', function () {
     assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(Buffer.from([0x0C]))), /Unhandled simple type 0xc/);
   });
 
+  it('reads values inside 512 arrays, sets or dictionaries like CoreFoundation', function () {
+    for (const marker of [0xA1, 0xC1]) {
+      let value = bplist.parseBuffer(makeNestedPlist(512, marker))[0];
+      for (let i = 0; i < 512; i++) {
+        value = value[0];
+      }
+      assert.equal(value, true);
+    }
+    let dict = bplist.parseBuffer(makeNestedPlist(512, 0xD1))[0];
+    for (let i = 0; i < 512; i++) {
+      dict = dict.a;
+    }
+    assert.equal(dict, true);
+  });
+
+  it('rejects deeper nesting instead of overflowing the stack', function () {
+    for (const marker of [0xA1, 0xC1, 0xD1]) {
+      assert.throws(() => bplist.parseBuffer(makeNestedPlist(513, marker)), /Too many nested arrays or dictionaries/);
+    }
+    assert.throws(() => bplist.parseBuffer(makeNestedPlist(100_000, 0xA1)), /Too many nested arrays or dictionaries/);
+  });
+
   it('rejects unsupported real widths', function () {
     for (const info of [0, 1, 4, 5]) {
       const object = Buffer.concat([Buffer.from([0x20 | info]), Buffer.alloc(2 ** info)]);
@@ -467,6 +489,38 @@ function makeIntegerArray(cases: IntegerCase[]): Buffer {
     Buffer.from('bplist00'),
     ...objects,
     offsetTable,
+    trailer
+  ]);
+}
+
+function makeNestedPlist(depth: number, marker: number): Buffer {
+  const objects: Buffer[] = [];
+  for (let i = 0; i < depth; i++) {
+    const ref = writeUIntBE(i + 1, 4);
+    objects.push(marker === 0xD1
+      ? Buffer.concat([Buffer.from([marker]), writeUIntBE(depth + 1, 4), ref])
+      : Buffer.concat([Buffer.from([marker]), ref]));
+  }
+  objects.push(Buffer.from([0x09]), Buffer.from([0x51, 0x61]));
+
+  const offsets: number[] = [];
+  let offset = 8;
+  for (const object of objects) {
+    offsets.push(offset);
+    offset += object.length;
+  }
+  const trailer = Buffer.concat([
+    Buffer.alloc(6),
+    Buffer.from([4, 4]),
+    writeUIntBE(objects.length, 8),
+    writeUIntBE(0, 8),
+    writeUIntBE(offset, 8)
+  ]);
+
+  return Buffer.concat([
+    Buffer.from('bplist00'),
+    ...objects,
+    ...offsets.map((entryOffset) => writeUIntBE(entryOffset, 4)),
     trailer
   ]);
 }
