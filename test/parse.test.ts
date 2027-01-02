@@ -335,6 +335,16 @@ describe('bplist-parser', function () {
     assert.throws(() => bplist.parseBuffer(makeSingleObjectPlist(Buffer.from([0x0C]))), /Unhandled simple type 0xc/);
   });
 
+  it('reads dates with milliseconds exactly', function () {
+    const dates = ['1966-04-01T12:00:00.002Z', '1966-04-01T12:00:00.009Z', '1969-12-31T23:59:59.999Z', '2024-01-02T03:04:05.123Z'];
+    for (const date of dates) {
+      const object = Buffer.alloc(9);
+      object[0] = 0x33;
+      object.writeDoubleBE((Date.parse(date) - Date.UTC(2001, 0, 1)) / 1000, 1);
+      assert.equal(bplist.parseBuffer(makeSingleObjectPlist(object))[0].toISOString(), date);
+    }
+  });
+
   it('rejects unsupported real widths', function () {
     for (const info of [0, 1, 4, 5]) {
       const object = Buffer.concat([Buffer.from([0x20 | info]), Buffer.alloc(2 ** info)]);
